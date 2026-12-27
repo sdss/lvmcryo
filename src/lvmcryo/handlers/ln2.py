@@ -655,7 +655,12 @@ class LN2Handler:
         sshkeyboard.stop_listening()
 
         if self._progress_bar is not None:
-            self._progress_bar.close()
+            try:
+                self._progress_bar.close(clear=self.failed or self.aborted)
+            except Exception as err:
+                # This runs before the final check that all the valves are closed.
+                # A problem with the display must not prevent that.
+                self.log.warning(f"Error closing the progress bar: {err!r}")
 
         self._alerts_monitor_task = await cancel_task(self._alerts_monitor_task)
 

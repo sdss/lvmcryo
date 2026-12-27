@@ -32,7 +32,6 @@ from rich.progress import BarColumn, MofNCompleteColumn, Progress, TaskID, TextC
 from lvmopstools.clu import CluClient
 from lvmopstools.retrier import Retrier
 from sdsstools.logger import CustomJsonFormatter
-from sdsstools.utils import run_in_executor
 
 from lvmcryo.config import ParameterOrigin, get_internal_config
 
@@ -65,7 +64,7 @@ class TimerProgressBar:
             refresh_per_second=1,
             expand=True,
             transient=False,
-            auto_refresh=False,
+            auto_refresh=True,  # A single refresh for all the timers.
             console=console,  # Need to use same console as logger.
         )
         self.console = self.progress.console
@@ -98,7 +97,6 @@ class TimerProgressBar:
                     break
 
                 self.progress.update(task_id, advance=1, visible=True)
-                asyncio.create_task(run_in_executor(self.progress.refresh))
 
                 await asyncio.sleep(1)
                 elapsed += 1
@@ -134,7 +132,6 @@ class TimerProgressBar:
             task_id,
             description=f"[green] {complete_description} ",
         )
-        self.progress.refresh()
 
     async def stop_timer(self, task_id: TaskID, clear: bool = False):
         """Cancels a timer."""
@@ -152,10 +149,21 @@ class TimerProgressBar:
 
         await asyncio.sleep(1)  # Extra time for renders.
 
-    def close(self):
-        """Closes the progress bar."""
+    def close(self, clear: bool = False):
+        """Closes the progress bar. It can be safely called multiple times.
 
-        self.progress.console.clear_live()
+        Parameters
+        ----------
+        clear
+            If ``True``, removes the bars from the console. Otherwise leaves
+            their final state.
+
+        """
+
+        if not self.progress.live.is_started:
+            return
+
+        self.progress.live.transient = clear
         self.progress.stop()
 
 
