@@ -6,15 +6,11 @@
 
 * Fix template path not being filled for log and data file names.
 
-
 ## 0.6.0 - 2026-09-13
-
-### 🏷️ Changed
-
-* Set `clear_lock` to `false` in the `production` profile to prevent automated fills from cancelling manual ones.
 
 ### ✨ Improved
 
+* Set `clear_lock` to `false` in the `production` profile to prevent automated fills from cancelling manual ones.
 * Use `defaults` configuration values when a profile doesn't specify a parameter.
 * Log `Retrier` errors as warnings.
 * Increase `Retrier` delay for `valve_on_off` from 1s to 3s.
@@ -23,13 +19,11 @@
 
 * Fixed a bug that prevented notifications being sent after a fill failed.
 
-
 ## 0.5.2 - 2026-02-02
 
 ### 🔧 Fixed
 
 * Remove hotfix in `o2_alert`.
-
 
 ## 0.5.1 - 2026-01-17
 
@@ -43,33 +37,31 @@
 * Serialise `config_file` path in the `Config` model, which was causing DB load to fail.
 * Ensure that `interactive` is properly handled.
 
-
 ## 0.5.0 - 2026-01-17
 
 ### 🚀 New
 
-* [#16](https://github.com/sdss/lvmcryo/pull/16) Add a REST API to trigger LN2 fills remotely.
+* [#16](https://github.com/sdss/lvmcryo/pull/16): Add a REST API to trigger LN2 fills remotely.
 
 ### ✨ Improved
 
-* [#15](https://github.com/sdss/lvmcryo/pull/15) `lvmcryo.runner.ln2_runner` can now be called programmatically with the same functionality as the CLI. The CLI has been modified to use `ln2_runner` without changes in behaviour.
-* [#15](https://github.com/sdss/lvmcryo/pull/15) Added ``abort`` CLI command.
+* [#15](https://github.com/sdss/lvmcryo/pull/15):
+  * `lvmcryo.runner.ln2_runner` can now be called programmatically with the same functionality as the CLI. The CLI has been modified to use `ln2_runner` without changes in behaviour.
+  * Added `abort` CLI command.
 * No need to run `pyenv shell --unset` in the manual fill script since it runs in its own shell.
 * Add wait time before starting manual fill to allow other fills to be aborted.
 * Improve management of profiles and environment variables.
 
 ### 🔧 Fixed
 
-* [#15](https://github.com/sdss/lvmcryo/pull/15) Various fixes to ensure that removing the lock file cancels all ongoing fills.
+* [#15](https://github.com/sdss/lvmcryo/pull/15): Various fixes to ensure that removing the lock file cancels all ongoing fills.
 * Prevent multiple calls to `ValveHandler.finish()` overriding the valve close time.
-
 
 ## 0.4.2 - 2026-01-09
 
 ### ✨ Improved
 
 * Replace auto-fill restart command.
-
 
 ## 0.4.1 - 2026-01-09
 
@@ -80,7 +72,6 @@
 ### 🔧 Fixed
 
 * Fix import of `Sequence` in `tools.py`.
-
 
 ## 0.4.0 - 2026-01-09
 
@@ -97,13 +88,11 @@
 * Do not run post-fill validation if the fill was aborted or failed.
 * Add retrier for `LN2Handler.stop()`.
 
-
 ## 0.3.18 - 2025-12-24
 
 ### ✨ Improved
 
-* [#14](https://github.com/sdss/lvmcryo/pull/14) Add `--no-check-o2-sensors` flag to `lvmcryo ln2` command to disable O2 sensor checks during fill/purge.
-
+* [#14](https://github.com/sdss/lvmcryo/pull/14): Add `--no-check-o2-sensors` flag to `lvmcryo ln2` command to disable O2 sensor checks during fill/purge.
 
 ## 0.3.17 - 2025-10-26
 
@@ -118,7 +107,6 @@
 ### ⚙️ Engineering
 
 * Add very basic testing for `LN2Handler`.
-
 
 ## 0.3.16 - 2025-10-25
 
@@ -135,19 +123,17 @@
 
 * Replace `[tool.uv.dev-dependencies]` with a `[project.optional-dependencies.dev]` in `pyproject.toml`.
 
-
 ## 0.3.15 - 2025-07-30
 
 ### ✨ Improved
 
 * Check if aborted/failed before starting purge/fill.
-* Prevent race conditions while aborting a fill.purge due to SIGINT/SIGTERM.
+* Prevent race conditions while aborting a fill/purge due to SIGINT/SIGTERM.
 * More graceful exit on SIGINT/SIGTERM.
 
 ### ⚙️ Engineering
 
 * Pin `numpy` to `<2.3.0` to allow issues with CentOS 7.
-
 
 ## 0.3.14 - 2025-07-05
 
@@ -159,7 +145,6 @@
 
 * Use `uv_build` as build backend.
 
-
 ## 0.3.13 - 2025-05-07
 
 ### ✨ Improved
@@ -168,13 +153,11 @@
 * Add `--config-file` to `list-profiles`.
 * Make `get_internal_config()` aware of the `LVMCRYO_CONFIG_FILE` environment variable.
 
-
 ## 0.3.12 - 2025-05-06
 
 ### ✨ Improved
 
 * Add `validation.max_temperature_increase` option to define the maximum temperature increase allowed for the cameras after the LN2 fill.
-
 
 ## 0.3.11 - 2025-04-16
 
@@ -183,13 +166,11 @@
 * Monitor LN2 e-stops during fill and before operating a valve.
 * Updated the names of the NPSs to which the solenoid valves are connected.
 
-
 ## 0.3.10 - 2025-03-10
 
 ### ✨ Improved
 
 * Use `lvmopstools 0.5.10` with support for controlling NPS-connected ion pumps.
-
 
 ## 0.3.9 - 2025-03-05
 
@@ -202,7 +183,6 @@
 * Fix several typos in CLI help messages
 * Only check the temperature difference of cameras that have been filled.
 
-
 ## 0.3.8 - 2025-01-12
 
 ### ✨ Improved
@@ -210,20 +190,17 @@
 * Try to close as many LN2 valves as possible before failing.
 * Add timeouts to valve operations and to the global LN2 runner and actions.
 
-
 ## 0.3.7 - 2025-01-09
 
 ### ✨ Improved
 
-* `lmvcryo ion --on` now checks the pressure of the camera (using the Sens4 transducer) and won't turn the ion pump on if the pressure is >1e-4. This can be overridden by passing the `--skip-pressure-check` flag.
-
+* `lvmcryo ion --on` now checks the pressure of the camera (using the Sens4 transducer) and won't turn the ion pump on if the pressure is >1e-4. This can be overridden by passing the `--skip-pressure-check` flag.
 
 ## 0.3.6 - 2024-11-29
 
 ### ✨ Improved
 
 * Add additional retries for valve and check safe commands.
-
 
 ## 0.3.5 - 2024-11-28
 
@@ -236,13 +213,11 @@
 * Emit warnings as `UserWarning` to make sure they are recorded in the logs.
 * Fix incorrect use of `sendmail` for multiple recipients in email notifications.
 
-
 ## 0.3.4 - 2024-11-12
 
-### 🏷️ Changed
+### ✨ Improved
 
 * Use `smtp-02.lco.cl` as the SMTP server for sending emails.
-
 
 ## 0.3.3 - 2024-11-12
 
@@ -254,13 +229,11 @@
 
 * Fix rendering of Grafana URL in Slack message.
 
-
 ## 0.3.2 - 2024-11-11
 
 ### ✨ Improved
 
-* [#10](https://github.com/sdss/lvmcryo/pull/10) Update database record during fill. Now the DB record for a fill is created before the purge begins and updated several times during the purge/fill process.
-
+* [#10](https://github.com/sdss/lvmcryo/pull/10): Update database record during fill. Now the DB record for a fill is created before the purge begins and updated several times during the purge/fill process.
 
 ## 0.3.1 - 2024-11-10
 
@@ -268,12 +241,11 @@
 
 * Rename `debug` to `with_traceback` in the `production` profile.
 
-
 ## 0.3.0 - 2024-11-10
 
 ### 🚀 New
 
-* [#8](https://github.com/sdss/lvmcryo/pull/8) `lvmcryo ln2` now accepts a `--profile` argument that allows to define groups of parameters from an entry in the configuration file.
+* [#8](https://github.com/sdss/lvmcryo/pull/8): `lvmcryo ln2` now accepts a `--profile` argument that allows to define groups of parameters from an entry in the configuration file.
 
 ### ✨ Improved
 
@@ -284,7 +256,6 @@
 
 * Use `uv` for packaging and dependency management.
 
-
 ## 0.2.1 - 2024-10-10
 
 ### ✨ Improved
@@ -292,7 +263,6 @@
 * Add custom help section `"Post-fill data logging"`.
 * Allow to set data logging options via environment variables.
 * Add link to Grafana plots in alert and success messages.
-
 
 ## 0.2.0 - 2024-10-08
 
@@ -306,12 +276,11 @@
 * Improve handling of keyboard interrupt during post-processing.
 * Removed several unused default parameters from the configuration file.
 
-
 ## 0.1.6 - 2024-09-26
 
 ### ✨ Improved
 
-* Explicitely fail the action on error.
+* Explicitly fail the action on error.
 * Preserve empty string in error field in the database.
 
 ### 🔧 Fixed
@@ -323,7 +292,6 @@
 ### 🔧 Fixed
 
 * Add additional error handling for non-fatal errors during notifications.
-
 
 ## 0.1.4 - 2024-09-24
 
@@ -339,7 +307,6 @@
 
 * Fix JSON log not being saved to the database in some cases.
 
-
 ## 0.1.3 - 2024-09-20
 
 ### ✨ Improved
@@ -351,12 +318,11 @@
 
 * Fix link to LVM Web in email templates.
 
-
 ## 0.1.2 - 2024-09-18
 
 ### 🚀 New
 
-* Report the link to the LMV Web page for the fill in Slack and email.
+* Report the link to the LVM Web page for the fill in Slack and email.
 
 ### ✨ Improved
 
@@ -365,7 +331,6 @@
 ### 🔧 Fixed
 
 * Include extra event times in the success template.
-
 
 ## 0.1.1 - 2024-09-18
 
@@ -377,7 +342,6 @@
 ### ✨ Improved
 
 * Improved error handling logic.
-
 
 ## 0.1.0 - 2024-09-18
 
