@@ -656,7 +656,7 @@ class LN2Handler:
 
         if self._progress_bar is not None:
             try:
-                self._progress_bar.close(clear=self.failed or self.aborted)
+                self._progress_bar.close()
             except Exception as err:
                 # This runs before the final check that all the valves are closed.
                 # A problem with the display must not prevent that.

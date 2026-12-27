@@ -63,7 +63,7 @@ class TimerProgressBar:
             TextColumn("s"),
             refresh_per_second=1,
             expand=True,
-            transient=False,
+            transient=True,  # Remove the bars when closed.
             auto_refresh=True,  # A single refresh for all the timers.
             console=console,  # Need to use same console as logger.
         )
@@ -149,22 +149,11 @@ class TimerProgressBar:
 
         await asyncio.sleep(1)  # Extra time for renders.
 
-    def close(self, clear: bool = False):
-        """Closes the progress bar. It can be safely called multiple times.
+    def close(self):
+        """Closes and removes the progress bar. Can be called multiple times."""
 
-        Parameters
-        ----------
-        clear
-            If ``True``, removes the bars from the console. Otherwise leaves
-            their final state.
-
-        """
-
-        if not self.progress.live.is_started:
-            return
-
-        self.progress.live.transient = clear
-        self.progress.stop()
+        if self.progress.live.is_started:
+            self.progress.stop()
 
 
 async def cancel_task(task: asyncio.Future | None):

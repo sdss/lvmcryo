@@ -2,10 +2,14 @@
 
 ## Next release
 
+### ✨ Improved
+
+* Log how long each valve was open.
+
 ### 🔧 Fixed
 
 * Fix interactive purges and fills failing with `pop from empty list` when closing the progress bars with recent versions of `rich`. The error also prevented the final check that all the valves are closed, and the notifications.
-* Reduce the flickering of the progress bars, and remove them if the purge or fill fails or is aborted.
+* Reduce the flickering of the progress bars, and remove them when the purge or fill ends, including if it fails or is aborted.
 
 ## 0.7.0 - 2026-12-26
 

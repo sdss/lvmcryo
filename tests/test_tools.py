@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 import pathlib
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from rich.console import Console
@@ -53,6 +55,31 @@ async def test_valve_handler_uses_outlet(valve_commands: ValveCommands):
     assert valve_commands == [("lvmnps.valve2", "outlet1", False)]
 
 
+@pytest.mark.parametrize("did_timeout", [True, False])
+async def test_valve_handler_logs_open_time(
+    valve_commands: ValveCommands,
+    caplog: pytest.LogCaptureFixture,
+    did_timeout: bool,
+):
+    log = logging.getLogger("test_valve_open_time")
+    caplog.set_level(logging.INFO, logger=log.name)
+
+    handler = ValveHandler("r1", actor="lvmnps.valve2", outlet="outlet1", log=log)
+
+    # The valve has not been open.
+    await handler._set_state(False)
+    assert "was open for" not in caplog.text
+
+    handler.close_time = None
+    handler.open_time = datetime.now(UTC) - timedelta(seconds=90)
+
+    # Closing the valve again must not repeat the message.
+    await handler._set_state(False, did_timeout=did_timeout)
+    await handler._set_state(False)
+
+    assert caplog.text.count("Valve 'r1' was open for 90 seconds.") == 1
+
+
 async def test_thermistor_monitor_error(monkeypatch: pytest.MonkeyPatch):
     """An immediate error must not block the event loop."""
 
@@ -83,8 +110,7 @@ def terminal():
     return Console(file=io.StringIO(), force_terminal=True, width=100)
 
 
-@pytest.mark.parametrize("clear", [True, False])
-async def test_progress_bar_close(terminal: Console, clear: bool):
+async def test_progress_bar_close(terminal: Console):
     progress_bar = TimerProgressBar(terminal)
     progress_bar.close()  # Not started. Must not fail.
 
@@ -95,13 +121,13 @@ async def test_progress_bar_close(terminal: Console, clear: bool):
     assert isinstance(terminal.file, io.StringIO)
     terminal.file.truncate(0)
 
-    progress_bar.close(clear=clear)
-    progress_bar.close(clear=clear)
+    progress_bar.close()
+    progress_bar.close()
 
-    # If the bars are removed, the last thing written erases their line.
+    # The bars are removed: the last thing written erases their line.
     output = terminal.file.getvalue()
     assert "Fill complete" in output
-    assert output.endswith("\x1b[2K") is clear
+    assert output.endswith("\x1b[2K")
 
     # The console can be used again for another progress bar.
     assert terminal._live_stack == []
@@ -135,20 +161,16 @@ async def test_progress_bar_single_refresh(
     assert n_refreshes <= 4
 
 
-@pytest.mark.parametrize("failed", [True, False])
-async def test_handler_clear_progress_bar(
-    monkeypatch: pytest.MonkeyPatch,
-    failed: bool,
-):
+async def test_handler_clear_progress_bar(monkeypatch: pytest.MonkeyPatch):
     """Errors in the progress bar must not prevent the rest of the clean-up."""
 
     handler = LN2Handler(["r1"], interactive=True, alerts_route=None)
-    handler.failed = failed
 
-    calls: list[bool] = []
+    n_calls = 0
 
-    def close(clear: bool = False):
-        calls.append(clear)
+    def close():
+        nonlocal n_calls
+        n_calls += 1
         raise IndexError("pop from empty list")
 
     assert handler._progress_bar is not None
@@ -156,5 +178,5 @@ async def test_handler_clear_progress_bar(
 
     await handler.clear()
 
-    assert calls == [failed]
+    assert n_calls == 1
     assert handler._alerts_monitor_task is None

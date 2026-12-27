@@ -393,3 +393,10 @@ class ValveHandler:
 
             if not self.close_time:
                 self.close_time = datetime.now(UTC)
+
+                # Only the first time, since the valves are closed again on exit.
+                if self.open_time:
+                    elapsed = (self.close_time - self.open_time).total_seconds()
+                    self.log.info(
+                        f"Valve {self.valve!r} was open for {elapsed:.0f} seconds."
+                    )
