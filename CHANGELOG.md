@@ -29,7 +29,13 @@
 
 ### ⚙️ Engineering
 
+* Update the dependencies, including `polars` 2 and `httpx` 0.29, and raise their minimum versions.
+* Remove `numpy`, `pydantic-settings`, and `sdss-clu`, which are not imported directly, and declare `pygments`.
+* Move the `dev` extra to dependency groups.
+* Require `ruff>=0.17.0` and `ty>=1.5.0`, use the default `ruff` rules, and fix all the errors reported.
 * Add tests for the CLI, runner, notifications, validation, and API.
+* Update the workflows: type check with `ty`, use the locked versions of the tools, test with Python 3.15, and create GitHub releases for pre-release versions.
+* Remove the Read the Docs configuration, since there is no Sphinx documentation.
 
 ## 0.6.1 - 2026-09-14
 
