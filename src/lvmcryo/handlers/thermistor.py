@@ -40,7 +40,7 @@ class ThermistorMonitor:
         if cls.__instance is None:
             cls.clear()
 
-            cls.__instance = super(ThermistorMonitor, cls).__new__(cls)
+            cls.__instance = super().__new__(cls)
             cls.__instance.__initialised = False
 
         return cls.__instance
@@ -78,6 +78,10 @@ class ThermistorMonitor:
                 data: dict[str, bool] = await read_thermistors()
             except Exception as ee:
                 warnings.warn(f"Error reading thermistors: {ee}", UserWarning)
+
+                # Wait before trying again. Otherwise, if the error is immediate, this
+                # would block the event loop, including the timeouts of the valves.
+                await asyncio.sleep(self.interval)
                 continue
 
             self.data.append({"timestamp": time(), "data": data})
@@ -209,9 +213,11 @@ class ThermistorHandler:
 
                             # Time the thermistor has been active.
                             elapsed_active = time() - active_start_time
-                            if elapsed_active > self.required_active_time:
-                                if not self.first_active:
-                                    self.first_active = datetime.now(UTC)
+                            if (
+                                elapsed_active > self.required_active_time
+                                and not self.first_active
+                            ):
+                                self.first_active = datetime.now(UTC)
 
                             # We require the time we have been running to
                             # be > min_open_time and the the time the thermistor

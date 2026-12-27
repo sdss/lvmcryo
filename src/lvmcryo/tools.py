@@ -17,11 +17,12 @@ import os
 import pathlib
 import subprocess
 import time
+from collections.abc import Callable, Coroutine, Sequence
 from contextlib import suppress
 from functools import partial, wraps
 from logging import FileHandler, getLogger
 
-from typing import TYPE_CHECKING, Any, Callable, Coroutine, Sequence
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from jinja2 import Environment, FileSystemLoader
@@ -48,11 +49,7 @@ if TYPE_CHECKING:
 def is_container():
     """Returns `True` if the code is running inside a container."""
 
-    is_container = os.getenv("IS_CONTAINER", None)
-    if not is_container or is_container in ["", "0"]:
-        return False
-
-    return True
+    return os.getenv("IS_CONTAINER", "") not in ["", "0"]
 
 
 class TimerProgressBar:
@@ -166,19 +163,17 @@ async def cancel_task(task: asyncio.Future | None):
     """Safely cancels a task."""
 
     if task is None or task.done():
-        return None
+        return
 
     task.cancel()
     with suppress(asyncio.CancelledError):
         await task
 
-    return None
-
 
 def render_template(
     template: str | None = None,
     file: str | os.PathLike | None = None,
-    render_data: dict[str, Any] = {},
+    render_data: dict[str, Any] | None = None,
 ):
     """Renders a template using Jinja2.
 
@@ -200,9 +195,9 @@ def render_template(
         templates_path = pathlib.Path(__file__).parent / "templates"
         loader = FileSystemLoader(templates_path)
     elif file is not None:
-        dirname = pathlib.Path(file).parent
-        loader = FileSystemLoader(dirname)
-        template = dirname.name
+        file = pathlib.Path(file)
+        loader = FileSystemLoader(file.parent)
+        template = file.name
     else:
         raise ValueError("Either template or file must be defined.")
 
@@ -213,13 +208,11 @@ def render_template(
     )
     html_template = env.get_template(template)
 
-    return html_template.render(**render_data)
+    return html_template.render(**(render_data or {}))
 
 
 class LockExistsError(RuntimeError):
     """Raised when a lock file already exists."""
-
-    pass
 
 
 async def _monitor_lockfile(
@@ -235,7 +228,7 @@ async def _monitor_lockfile(
             if on_release_callback:
                 if asyncio.iscoroutine(on_release_callback):
                     await on_release_callback
-                elif asyncio.iscoroutinefunction(on_release_callback):
+                elif inspect.iscoroutinefunction(on_release_callback):
                     await on_release_callback()
                 else:
                     on_release_callback()
@@ -500,7 +493,7 @@ def run_command(
     command
         The command to run.
     output_on_error
-        If :obb:`True`, outputs the error message with stdout and stderr
+        If :obj:`True`, outputs the error message with stdout and stderr
         if the command fails.
     raise_on_error
         If :obj:`True`, raises a :obj:`RuntimeError` if the command fails.
@@ -525,11 +518,13 @@ def run_command(
 
     text = kwargs.pop("text", True)
     capture_output = kwargs.pop("capture_output", True)
+    check = kwargs.pop("check", False)
 
     result = subprocess.run(
         command,
         text=text,
         capture_output=capture_output,
+        check=check,
         **kwargs,
     )
 
@@ -569,13 +564,14 @@ def register_parameter_origin(func):
             return func(*args, __parameter_origin=__parameter_origin, **kwargs)
 
         # Determine the origin of each parameter.
-        names = inspect.getfullargspec(func).args
+        signature = inspect.signature(func)
+        passed = signature.bind_partial(*args, **kwargs).arguments
         origin: dict[str, ParameterOrigin] = {}
 
-        for arg in names:
+        for arg in signature.parameters:
             if arg == "__parameter_origin":
                 continue
-            elif arg in kwargs:
+            elif arg in passed:
                 origin[arg] = ParameterOrigin.FUNCTION_CALL
             else:
                 origin[arg] = ParameterOrigin.DEFAULT

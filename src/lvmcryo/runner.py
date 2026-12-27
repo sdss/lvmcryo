@@ -133,9 +133,9 @@ async def ln2_runner(
     data_path: pathlib.Path | None = None,
     data_extra_time: float = 60,
     log: SDSSLogger | None = None,
-    __parameter_origin: dict[str, ParameterOrigin | None] = {},  # type: ignore
+    __parameter_origin: dict[str, ParameterOrigin | None] | None = None,
 ):
-    """Runs LN2 purge/fill/abort/clear actions.
+    """Runs LN2 purge/fill actions.
 
     This is a wrapper allowing the CLI functionality to be called programmatically.
     Note that the default values in this function are only for reference; the actual
@@ -156,8 +156,7 @@ async def ln2_runner(
     action
         The action to perform. One of ``purge``, ``fill``, or ``purge-and-fill``.
     cameras
-        The cameras to fill. Defaults to all cameras. Ignored for ``purge``, ``abort``
-        and ``clear_lock``.
+        The cameras to fill. Defaults to all cameras. Ignored for ``purge``.
     profile
         The profile to use.
     config_file
@@ -209,9 +208,8 @@ async def ln2_runner(
     max_fill_time
         Maximum fill time in seconds. Defaults to internal value.
     notify
-        Sends a notification when the action is completed. In not set,
-        ``slack`` and ``email`` are ignored. Notifications are not sent
-        for the ``abort`` and ``clear-lock`` actions.
+        Sends a notification when the action is completed. If not set,
+        ``slack`` and ``email`` are ignored.
     slack
         Send a Slack notification when the action is completed.
     email
@@ -258,6 +256,8 @@ async def ln2_runner(
 
         email_level = NotificationLevel(email_level)
 
+        __parameter_origin = __parameter_origin or {}
+
         # Get profile and config_file from envvars
         # if we have not explicitly passed them.
         profile = profile or os.environ.get("LVMCRYO_PROFILE", None)
@@ -285,11 +285,11 @@ async def ln2_runner(
                 envvar_value = os.environ.get(envvar, None)
                 if envvar_value is not None:
                     config_params[arg] = envvar_value
-            elif param_origin == ParameterOrigin.ENVVAR:
-                config_params[arg] = param_value
-            elif param_origin == ParameterOrigin.FUNCTION_CALL:
-                config_params[arg] = param_value
-            elif param_origin == ParameterOrigin.COMMAND_LINE:
+            elif param_origin in (
+                ParameterOrigin.ENVVAR,
+                ParameterOrigin.FUNCTION_CALL,
+                ParameterOrigin.COMMAND_LINE,
+            ):
                 config_params[arg] = param_value
 
         # Clear the cache for get_internal_config() to ensure fresh load.
@@ -299,18 +299,16 @@ async def ln2_runner(
         config = get_internal_config(config_file)
 
         # If we have specified a profile, use those parameters except if we have
-        # overridden them with a function parameters or envvar.
+        # overridden them with a function parameter or envvar.
         if profile is not None:
             profile_config: dict = config[f"profiles.{profile}"] or {}
-            for key in profile_config:
-                if key not in config_params:
-                    config_params[key] = profile_config[key]
+            for key, value in profile_config.items():
+                config_params.setdefault(key, value)
 
             # Fill any missing parameters with the defaults.
             default_config: dict = config["defaults"] or {}
-            for key in default_config:
-                if key not in config_params:
-                    config_params[key] = default_config[key]
+            for key, value in default_config.items():
+                config_params.setdefault(key, value)
 
         config = Config(**config_params, version=__version__)  # type: ignore
         internal_config = config.internal_config
@@ -343,7 +341,7 @@ async def ln2_runner(
         # We're still creating log files, but to a temporary location. This is
         # just to be able to send the log body in a notification email and include
         # it when loading the DB.
-        temp_file = NamedTemporaryFile()
+        temp_file = NamedTemporaryFile()  # noqa: SIM115 - Used until the function ends.
         log.start_file_logger(temp_file.name)
         json_path = pathlib.Path(temp_file.name).with_suffix(".json")
         json_handler = add_json_handler(log, json_path)
@@ -471,7 +469,7 @@ async def ln2_runner(
         orig_sh_level = log.sh.level
         log.sh.setLevel(1000)
 
-        log.exception(f"Error during {config.action.value}: {err!s}", exc_info=err)
+        log.error(f"Error during {config.action.value}: {err!s}", exc_info=err)
         if isinstance(err, asyncio.TimeoutError):
             log.error("One or more operations timed out.")
 
@@ -519,29 +517,24 @@ async def ln2_runner(
                 notifier=notifier,
                 write_data=config.write_data,
                 data_path=config.data_path,
-                data_extra_time=config.data_extra_time if error is None else None,
+                data_extra_time=config.data_extra_time,
                 api_data_route=internal_config["api_routes"]["fill_data"],
             )
 
-            if (
-                config.write_data
-                and config.data_path
-                and config.data_path.exists()
-                and not error
-            ):
+            if config.write_data and config.data_path and config.data_path.exists():
                 validate_failed, validate_error = validate_fill(
                     handler,
                     config,
                     log=log,
                 )
-                if validate_failed and error is None:
+                if validate_failed:
                     await notifier.post_to_slack(
                         "Fill validation failed. Check the log for details.",
                         level=NotificationLevel.error,
                     )
                     handler.failed = True
                     error = RuntimeError(validate_error)
-                elif not validate_failed:
+                else:
                     log.info("Fill validation completed successfully.")
 
         log.info("Writing fill metadata to database.")
@@ -1060,4 +1053,5 @@ async def clear_lock(
         if wait:
             if log:
                 log.info(f"Waiting {wait_delay} seconds for other processes to stop.")
-                await asyncio.sleep(wait_delay)
+
+            await asyncio.sleep(wait_delay)

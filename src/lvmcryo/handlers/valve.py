@@ -14,7 +14,7 @@ import warnings
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
 from rich.progress import TaskID
 
@@ -35,10 +35,10 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ValveHandler",
-    "valve_on_off",
     "cancel_nps_threads",
     "close_all_valves",
     "outlet_info",
+    "valve_on_off",
 ]
 
 
@@ -199,7 +199,7 @@ class ValveHandler:
     actor: str
     outlet: str
     thermistor_info: dict[str, Any] | None = None
-    progress_bar: Optional[TimerProgressBar] = None
+    progress_bar: TimerProgressBar | None = None
     log: logging.Logger = field(default_factory=get_fake_logger)
     dry_run: bool = False
 
@@ -362,7 +362,7 @@ class ValveHandler:
 
         thread_id = await valve_on_off(
             self.actor,
-            self.valve,
+            self.outlet,
             on,
             timeout=timeout,
             use_script=use_script,

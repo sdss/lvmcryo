@@ -99,7 +99,7 @@ class ValveConfig(BaseModel):
 ExcludedField = Field(repr=False, exclude=True)
 
 
-@lru_cache()
+@lru_cache
 def get_internal_config(path: pathlib.Path | str | None = None) -> Configuration:
     """Returns the internal configuration."""
 
@@ -287,9 +287,9 @@ class Config(BaseModel):
 
     _internal_config: Annotated[Configuration, PrivateAttr] = Configuration({})
 
-    def model_post_init(self, __context: Any) -> None:
+    def model_post_init(self, context: Any, /) -> None:
         self._internal_config = get_internal_config(self.config_file)
-        return super().model_post_init(__context)
+        return super().model_post_init(context)
 
     @property
     def internal_config(self):
@@ -386,7 +386,7 @@ class Config(BaseModel):
             self.log_path = pathlib.Path(
                 str(self.log_path).format(timestamp=self._log_basename())
             )
-            self._check_log_path(self.log_path)
+            self.log_path = self._check_log_path(self.log_path)
 
         # Ensure the data path is set correctly.
         if self.data_path is not None:
@@ -405,7 +405,7 @@ class Config(BaseModel):
             self.data_path = pathlib.Path(
                 str(self.data_path).format(timestamp=self._log_basename())
             )
-            self._check_log_path(self.data_path)
+            self.data_path = self._check_log_path(self.data_path, "parquet")
 
         # We won't write a JSON file if we are not writing a normal log.
         if not self.write_log:
@@ -440,13 +440,14 @@ class Config(BaseModel):
             raise ValueError("use_thermistors cannot be used with purge/fill times.")
 
         # If we are using thermistors, require max_fill_time and max_purge_time.
-        if self.use_thermistors:
-            if self.max_fill_time is None or self.max_purge_time is None:
-                raise ValueError(
-                    "use_thermistors=True requires defining max_fill_time and "
-                    "max_purge_time. This probably indicates a problem with your "
-                    "configuration file."
-                )
+        if self.use_thermistors and (
+            self.max_fill_time is None or self.max_purge_time is None
+        ):
+            raise ValueError(
+                "use_thermistors=True requires defining max_fill_time and "
+                "max_purge_time. This probably indicates a problem with your "
+                "configuration file."
+            )
 
         return self
 

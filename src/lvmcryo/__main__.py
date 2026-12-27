@@ -15,10 +15,9 @@ import pathlib
 import signal
 from functools import wraps
 
-from typing import Annotated, Optional, cast
+from typing import Annotated, cast
 
 import typer
-from click.core import ParameterSource
 from rich.console import Console
 from typer import Argument, Option
 from typer.core import TyperGroup
@@ -42,7 +41,13 @@ def cli_coro(
     def decorator_cli_coro(f):
         @wraps(f)
         def wrapper(*args, **kwargs):
-            loop = asyncio.get_event_loop()
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                # From Python 3.14 asyncio.get_event_loop() does not create a loop.
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+
             if shutdown_func:
                 for ss in signals:
                     loop.add_signal_handler(ss, shutdown_func, ss, loop)
@@ -77,14 +82,14 @@ def version_callback(value: bool):
     from lvmcryo import __version__
 
     if value:
-        typer.echo(f"lcmcryo {__version__}")
+        typer.echo(f"lvmcryo {__version__}")
         raise typer.Exit()
 
 
 @cli.callback()
 def main(
     version: Annotated[
-        Optional[bool],
+        bool | None,
         Option(
             "--version",
             "-V",
@@ -95,8 +100,6 @@ def main(
     ] = None,
 ):
     """CLI for LVM cryostats."""
-
-    pass
 
 
 @cli.command("ln2")
@@ -114,15 +117,15 @@ async def ln2(
         list[str] | None,
         Argument(
             help="Comma-separated cameras to fill. Defaults to all cameras. "
-            "Ignored for [green]purge[/], [green]abort[/] and [green]clear[/]. "
-            "When supplied, ACTION needs to be explicitely defined.",
+            "Ignored for [green]purge[/]. "
+            "When supplied, ACTION needs to be explicitly defined.",
         ),
     ] = None,
     #
     # General options
     #
     profile: Annotated[
-        Optional[str],
+        str | None,
         Option(
             "--profile",
             "-p",
@@ -132,7 +135,7 @@ async def ln2(
         ),
     ] = None,
     config_file: Annotated[
-        Optional[pathlib.Path],
+        pathlib.Path | None,
         Option(
             dir_okay=False,
             exists=True,
@@ -238,7 +241,7 @@ async def ln2(
         ),
     ] = True,
     max_pressure: Annotated[
-        Optional[float],
+        float | None,
         Option(
             help="Maximum cryostat pressure if --check-pressure. "
             "Defaults to internal value.",
@@ -247,7 +250,7 @@ async def ln2(
         ),
     ] = None,
     max_temperature: Annotated[
-        Optional[float],
+        float | None,
         Option(
             help="Maximum cryostat temperature if --check-temperature. "
             "Defaults to internal value.",
@@ -256,7 +259,7 @@ async def ln2(
         ),
     ] = None,
     purge_time: Annotated[
-        Optional[float],
+        float | None,
         Option(
             help="Purge time in seconds. If --use-thermistors, this is "
             "used as the maximum purge time.",
@@ -264,7 +267,7 @@ async def ln2(
         ),
     ] = None,
     min_purge_time: Annotated[
-        Optional[float],
+        float | None,
         Option(
             help="Minimum purge time in seconds. Defaults to internal value.",
             show_default=False,
@@ -272,7 +275,7 @@ async def ln2(
         ),
     ] = None,
     max_purge_time: Annotated[
-        Optional[float],
+        float | None,
         Option(
             help="Maximum purge time in seconds. Defaults to internal value.",
             show_default=False,
@@ -280,7 +283,7 @@ async def ln2(
         ),
     ] = None,
     fill_time: Annotated[
-        Optional[float],
+        float | None,
         Option(
             help="Fill time in seconds. If --use-thermistors, this is "
             "used as the maximum fill time.",
@@ -288,7 +291,7 @@ async def ln2(
         ),
     ] = None,
     min_fill_time: Annotated[
-        Optional[float],
+        float | None,
         Option(
             help="Minimum fill time in seconds. Defaults to internal value.",
             show_default=False,
@@ -296,7 +299,7 @@ async def ln2(
         ),
     ] = None,
     max_fill_time: Annotated[
-        Optional[float],
+        float | None,
         Option(
             help="Maximum fill time in seconds. Defaults to internal value.",
             show_default=False,
@@ -312,9 +315,7 @@ async def ln2(
             "--notify",
             envvar="LVMCRYO_NOTIFY",
             help="Sends a notification when the action is completed. "
-            "In not set, --slack and --email are ignored. "
-            "Notifications are not sent for the [green]abort[/] "
-            "and [green]clear-lock[/] actions.",
+            "If not set, --slack and --email are ignored.",
             rich_help_panel="Notifications",
             show_default=True,
         ),
@@ -374,7 +375,7 @@ async def ln2(
         ),
     ] = False,
     log_path: Annotated[
-        Optional[pathlib.Path],
+        pathlib.Path | None,
         Option(
             exists=False,
             help="Path where to save the log file. Implies --write-log. "
@@ -406,7 +407,7 @@ async def ln2(
         ),
     ] = False,
     data_path: Annotated[
-        Optional[pathlib.Path],
+        pathlib.Path | None,
         Option(
             envvar="LVMCRYO_DATA_PATH",
             exists=False,
@@ -429,9 +430,9 @@ async def ln2(
     """Handles LN2 purges and fills.
 
     Allowed actions are: [bold blue]purge-and-fill[/] which executes a purge followed
-    by a fill, [bold blue]purge[/] which only purges, [bold blue]fill[/] which only
-    fills, [bold blue]abort[/] which aborts an ongoing purge/fill by closing all the
-    valves, and [bold blue]clear[/] which removes the lock.
+    by a fill, [bold blue]purge[/] which only purges, and [bold blue]fill[/] which
+    only fills. To abort an ongoing purge/fill or to remove the lock, use the
+    [green]lvmcryo abort[/] and [green]lvmcryo clear-lock[/] commands.
 
     """
 
@@ -448,13 +449,15 @@ async def ln2(
         # decide whether a profile parameter should be overridden or not.
         param_origin: dict[str, ParameterOrigin | None] = {}
         for param in ctx.params:
+            # Compare the names and not the enum members. typer>=0.26 includes its
+            # own copy of click, so its ParameterSource is not the one in click.
             source = ctx.get_parameter_source(param)
-            match source:
-                case ParameterSource.COMMANDLINE:
+            match source.name if source else None:
+                case "COMMANDLINE":
                     param_origin[param] = ParameterOrigin.COMMAND_LINE
-                case ParameterSource.DEFAULT:
+                case "DEFAULT":
                     param_origin[param] = ParameterOrigin.DEFAULT
-                case ParameterSource.ENVIRONMENT:
+                case "ENVIRONMENT":
                     param_origin[param] = ParameterOrigin.ENVVAR
                 case _:
                     param_origin[param] = None
@@ -501,7 +504,7 @@ async def ln2(
     except LockExistsError:
         err_console.print(
             "[red]Lock file already exists.[/] Another instance may be "
-            "performing an operation. Use [green]lvmcryo ln2 clear-lock[/] to remove "
+            "performing an operation. Use [green]lvmcryo clear-lock[/] to remove "
             "the lock."
         )
         raise typer.Exit(1)
@@ -540,7 +543,7 @@ async def _close_valves_helper():
 @cli.command("list-profiles")
 def list_profiles(
     config_file: Annotated[
-        Optional[pathlib.Path],
+        pathlib.Path | None,
         Option(
             dir_okay=False,
             exists=True,
@@ -553,7 +556,7 @@ def list_profiles(
 
     from lvmcryo.config import get_internal_config
 
-    internal_config = get_internal_config(config_file=config_file)
+    internal_config = get_internal_config(config_file)
     profiles = internal_config["profiles"]
 
     for profile in profiles:
@@ -640,7 +643,7 @@ async def ion(
         ),
     ] = None,
     on: Annotated[
-        Optional[bool],
+        bool | None,
         Option(
             "--on/--off",
             help="Turns the ion pump on or off. If not provided, "
@@ -671,7 +674,7 @@ async def ion(
 
     from lvmcryo.config import get_internal_config
 
-    cameras = list(map(lambda x: x.lower(), cameras)) if cameras else ["all"]
+    cameras = [camera.lower() for camera in cameras] if cameras else ["all"]
 
     if "all" in cameras:
         cameras = ["all"]
@@ -794,7 +797,7 @@ def auto_fill(
         )
         raise typer.Exit(1)
     except RuntimeError:
-        # Just exit with error. run_commnad should have output the error message.
+        # Just exit with error. run_command should have output the error message.
         raise typer.Exit(1)
 
 

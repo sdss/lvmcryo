@@ -1,5 +1,29 @@
 # Changelog
 
+## Next release
+
+### ✨ Improved
+
+* Successful fills are now posted to Slack with level `INFO` instead of `CRITICAL`.
+
+### 🔧 Fixed
+
+* Fix the arguments and options of `lvmcryo ln2`, including `--dry-run`, being ignored with `typer>=0.26`. This affects the locked versions, and the Docker images, of 0.6.0 and 0.6.1, and any other version installed with a recent `typer`.
+* Fix positional arguments being ignored in `ln2_runner()`.
+* Fix the CLI failing to start with Python 3.14 or newer.
+* Fix `lvmcryo list-profiles`.
+* Prevent the thermistor monitor from blocking the event loop, including the valve timeouts, if reading the thermistors fails immediately.
+* Use the name of the outlet, and not that of the valve, to operate a valve. They are the same in the internal configuration.
+* Keep a reference to the fills and aborts started from the API, so that they cannot be garbage collected while running.
+* Wait for other processes to stop after clearing the lock from the API.
+* Allow `--log-path` and `--data-path` to be directories.
+* Fix `render_template()` with a file, and the error when the configuration does not have a `notifications` section.
+* Fix the command to remove the lock that is suggested when the lock file exists.
+
+### ⚙️ Engineering
+
+* Add tests for the CLI, runner, notifications, validation, and API.
+
 ## 0.6.1 - 2026-09-14
 
 ### 🔧 Fixed

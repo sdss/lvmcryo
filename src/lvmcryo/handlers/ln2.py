@@ -13,9 +13,10 @@ import datetime
 import inspect
 import logging
 import warnings
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 
-from typing import Any, Callable, Coroutine, Literal, NoReturn, overload
+from typing import Any, Literal, NoReturn, overload
 
 import sshkeyboard
 from pydantic import BaseModel, field_serializer
@@ -169,7 +170,7 @@ class LN2Handler:
 
         assert self.cameras is not None
 
-        specs: set[str] = set([])
+        specs: set[str] = set()
         for camera in self.cameras:
             cam_id = camera[-1]
             specs.add(f"sp{cam_id}")
@@ -668,7 +669,7 @@ class LN2Handler:
         self,
         error: str | None = None,
         raise_error: bool = True,
-    ) -> NoReturn | None:
+    ) -> None:
         """Sets the fail flag and event time."""
 
         self.failed = True
@@ -709,7 +710,7 @@ class LN2Handler:
         error: str | None = None,
         close_valves: bool = False,
         raise_error: bool = True,
-    ) -> NoReturn | None:
+    ) -> None:
         """Aborts the fill."""
 
         self.aborted = True

@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import pathlib
 import re
 import smtplib
@@ -23,8 +24,8 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pygments
-from pydantic import BaseModel, ValidationError
-from pygments.formatters import HtmlFormatter
+from pydantic import BaseModel
+from pygments.formatters.html import HtmlFormatter
 from pygments.lexers.python import PythonTracebackLexer
 
 from lvmopstools.devices.specs import spectrograph_pressures, spectrograph_temperatures
@@ -62,8 +63,8 @@ class Notifier:
         if config_data is None or isinstance(config_data, (str, pathlib.Path)):
             config_data = get_internal_config(config_data)
 
-        if not config_data["notifications"]:
-            raise ValidationError("Configuration does not have notifications section.")
+        if not config_data.get("notifications"):
+            raise ValueError("Configuration does not have notifications section.")
 
         self.config = NotifierConfig(
             api_route=config_data["api_routes"]["create_notification"],
@@ -135,7 +136,7 @@ class Notifier:
         subject: str = "A message from lvmcryo",
         recipients: list[str] | None = None,
         from_address: str | None = None,
-        images: dict[str, pathlib.Path | None] = {},
+        images: dict[str, pathlib.Path | None] | None = None,
         email_server: str | None = None,
     ):
         """Sends an email to a list of recipients.
@@ -167,6 +168,8 @@ class Notifier:
 
         if self.disabled or self.email_disabled:
             return
+
+        images = images or {}
 
         recipients = recipients or self.config.email_recipients
         from_address = from_address or self.config.email_from
@@ -228,12 +231,13 @@ class Notifier:
         send_email: bool = True,
         include_status: bool = True,
         include_log: bool = True,
-        images: dict[str, pathlib.Path | None] = {},
+        images: dict[str, pathlib.Path | None] | None = None,
         record_pk: int | None = None,
     ):
         """Notifies a fill success or failure to the users."""
 
         log = handler.log if handler else get_fake_logger()
+        images = images or {}
 
         spec_data: dict[str, dict] | None = None
         if include_status:
@@ -263,7 +267,8 @@ class Notifier:
                 fh.flush()
             log_filename = getattr(log, "log_filename", None)
             if log_filename:
-                log_lines_raw = open(log_filename, "r").readlines()
+                log_text = await asyncio.to_thread(pathlib.Path(log_filename).read_text)
+                log_lines_raw = log_text.splitlines(keepends=True)
 
                 # Remove the milliseconds from the log lines.
                 pattern = re.compile(r"^((?:\d+-?)+ (?:\d{2}:?)+),\d{3}( - )")
@@ -290,7 +295,9 @@ class Notifier:
 
                 await self.post_to_slack(
                     text=slack_message,
-                    level=NotificationLevel.error,
+                    level=NotificationLevel.info
+                    if success
+                    else NotificationLevel.error,
                 )
 
             except Exception as err:
@@ -332,11 +339,12 @@ class Notifier:
                 try:
                     if not success:
                         if isinstance(error_message, Exception):
-                            email_error = pygments.highlight(
+                            highlighted = pygments.highlight(
                                 "".join(traceback.format_exception(error_message)),
                                 PythonTracebackLexer(),
                                 formatter,
                             )
+                            email_error = str(highlighted)
                         else:
                             email_error = error_message
 
@@ -383,20 +391,20 @@ class Notifier:
                                 "timed_out": valve_times[valve]["timed_out"],
                             }
 
-                    has_images = any([image is not None for image in images.values()])
+                    has_images = any(image is not None for image in images.values())
                     html_message = render_template(
                         template,
-                        render_data=dict(
-                            event_times=handler.event_times if handler else {},
-                            spec_data=spec_data,
-                            log_lines=log_lines if len(log_lines) > 0 else None,
-                            log_css=formatter.get_style_defs(),
-                            error=email_error,
-                            has_images=has_images,
-                            valve_data=valve_data,
-                            grafana_url=GRAFANA_URL,
-                            lvmweb_url=lvmweb_url,
-                        ),
+                        render_data={
+                            "event_times": handler.event_times if handler else {},
+                            "spec_data": spec_data,
+                            "log_lines": log_lines if len(log_lines) > 0 else None,
+                            "log_css": formatter.get_style_defs(),
+                            "error": email_error,
+                            "has_images": has_images,
+                            "valve_data": valve_data,
+                            "grafana_url": GRAFANA_URL,
+                            "lvmweb_url": lvmweb_url,
+                        },
                     )
 
                 except Exception as err:

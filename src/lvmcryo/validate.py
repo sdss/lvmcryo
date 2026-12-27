@@ -12,8 +12,6 @@ import logging
 import pathlib
 from functools import partial
 
-from typing import NoReturn
-
 import polars
 
 from sdsstools.logger import SDSSLogger
@@ -60,7 +58,7 @@ def validate_fill(
     config: Config,
     log: logging.Logger | SDSSLogger | None = None,
     raise_on_error: bool = False,
-) -> tuple[bool, str | None] | NoReturn:
+) -> tuple[bool, str | None]:
     """Validates post-fill data.
 
     Parameters
@@ -149,7 +147,7 @@ def validate_fill(
                 temp1 = ln2_temp[-1, column]
 
                 # Check if the temperature increased after the fill. If the temperature
-                # increased but withing the threshold, log a warning. Otherwise, fail
+                # increased but within the threshold, log a warning. Otherwise, fail
                 # the validation.
                 if temp1 > temp0:
                     msg = (

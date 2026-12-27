@@ -12,9 +12,10 @@ import asyncio
 import base64
 import logging
 import os
+from collections.abc import AsyncGenerator, Coroutine
 from contextlib import asynccontextmanager
 
-from typing import Annotated, AsyncIterator
+from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, Query
 from pydantic import BaseModel, Field
@@ -30,8 +31,23 @@ logger = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     yield
+
+
+# Running tasks. asyncio only keeps weak references to the tasks, so without this
+# a fill in the background could be garbage collected before it finishes.
+background_tasks: set[asyncio.Task] = set()
+
+
+def create_background_task(coro: Coroutine[Any, Any, Any]) -> asyncio.Task:
+    """Creates a task and keeps a reference to it until it is done."""
+
+    task = asyncio.create_task(coro)
+    background_tasks.add(task)
+    task.add_done_callback(background_tasks.discard)
+
+    return task
 
 
 app = FastAPI(swagger_ui_parameters={"tagsSorter": "alpha"}, lifespan=lifespan)
@@ -94,16 +110,13 @@ async def manual_fill(
         if password != password_pt:
             return {"result": False, "error": "Invalid password."}
 
-    tasks: list[asyncio.Task] = []
+    if lockfile_exists() and not clear_lock:
+        return {
+            "result": False,
+            "error": "Lock file exists. LN2 fill already in process.",
+        }
 
-    if lockfile_exists():
-        if not clear_lock:
-            return {
-                "result": False,
-                "error": "Lock file exists. LN2 fill already in process.",
-            }
-
-    tasks.append(
+    create_background_task(
         ln2_runner(
             profile="manual-fill",
             clear_lock=clear_lock,
@@ -111,8 +124,6 @@ async def manual_fill(
             dry_run=dry_run,
         )
     )
-
-    asyncio.gather(*tasks)
 
     return {"result": True, "error": None}
 
@@ -133,7 +144,7 @@ async def abort_ln2_fill(
         await close_all_valves()
         await clear_lock_helper(wait=True)
 
-    abort_task = asyncio.create_task(_abort())
+    abort_task = create_background_task(_abort())
 
     if wait:
         await abort_task
