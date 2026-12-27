@@ -1,6 +1,6 @@
 # Changelog
 
-## Next release
+## 0.7.0 - 2026-12-26
 
 ### ✨ Improved
 
