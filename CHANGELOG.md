@@ -29,6 +29,7 @@
 
 ### ⚙️ Engineering
 
+* Add `AGENTS.md`.
 * Update the dependencies, including `polars` 2 and `httpx` 0.29, and raise their minimum versions.
 * Remove `numpy`, `pydantic-settings`, and `sdss-clu`, which are not imported directly, and declare `pygments`.
 * Move the `dev` extra to dependency groups.
