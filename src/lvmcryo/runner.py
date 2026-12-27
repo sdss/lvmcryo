@@ -169,8 +169,8 @@ async def ln2_runner(
         on the console mode.
     no_prompt
         Does not prompt the user to finish or abort a purge/fill.
-        Prompting is required if ``fill_time`` or ``purge_time`` are not provided
-        and thermistors are not used.
+        If thermistors are not used and ``purge_time`` or ``fill_time`` are not
+        provided, the maximum times are used.
     with_traceback
         Show the full traceback in case of an error. If not set, only the error message
         is shown. The full traceback is always logged to the log file.
@@ -298,6 +298,11 @@ async def ln2_runner(
         # Get the internal config and defaults.
         config = get_internal_config(config_file)
 
+        # An explicit data path implies write_data=True, even if the profile
+        # disables it.
+        if config_params.get("data_path") is not None:
+            config_params.setdefault("write_data", True)
+
         # If we have specified a profile, use those parameters except if we have
         # overridden them with a function parameter or envvar.
         if profile is not None:
@@ -305,10 +310,15 @@ async def ln2_runner(
             for key, value in profile_config.items():
                 config_params.setdefault(key, value)
 
+            # The default data path does not imply write_data=True.
+            has_data_path = config_params.get("data_path") is not None
+
             # Fill any missing parameters with the defaults.
             default_config: dict = config["defaults"] or {}
             for key, value in default_config.items():
                 config_params.setdefault(key, value)
+
+            config_params.setdefault("write_data", has_data_path)
 
         config = Config(**config_params, version=__version__)  # type: ignore
         internal_config = config.internal_config
@@ -325,6 +335,7 @@ async def ln2_runner(
 
     error: Exception | None = None
     skip_finally: bool = False
+    close_valves: bool = True
 
     json_path: pathlib.Path | None = None
     json_handler: FileHandler | None = None
@@ -350,6 +361,14 @@ async def ln2_runner(
         log.sh.setLevel(5)
     if quiet:
         log.sh.setLevel(30)
+
+    for time_param in ["purge_time", "fill_time"]:
+        time_value = getattr(config, time_param)
+        if time_value is not None and config_params.get(time_param) is None:
+            log.warning(
+                f"Not using thermistors and {time_param} is not defined. "
+                f"Using max_{time_param}={time_value} seconds."
+            )
 
     # Always create a notifier. If the element is disabled the
     # notifier won't do anything. This simplifies the code.
@@ -430,8 +449,10 @@ async def ln2_runner(
         ):
             # Calculate the expected maximum run time.
             max_time: float = 2 * 3600  # It should never take longer than two hours.
-            if config.max_purge_time is not None and config.max_fill_time is not None:
-                max_time = config.max_purge_time + config.max_fill_time + 300.0
+            max_purge_time = config.purge_time or config.max_purge_time
+            max_fill_time = config.fill_time or config.max_fill_time
+            if max_purge_time is not None and max_fill_time is not None:
+                max_time = max_purge_time + max_fill_time + 300.0
 
             # Run worker.
             await asyncio.wait_for(
@@ -459,8 +480,14 @@ async def ln2_runner(
                 "was already present.",
             )
 
-        # Do not do anything special for this error, just exit.
+        # Do not do anything special for this error, just exit. Another process has
+        # the lock and may be filling, so do not close the valves unless we have
+        # opened any of them.
         skip_finally = True
+        close_valves = any(
+            valve_handler.open_time is not None
+            for valve_handler in handler.valve_handlers.values()
+        )
 
         raise
 
@@ -486,7 +513,8 @@ async def ln2_runner(
         log.info(f"LN2 {config.action.value} completed successfully.")
 
     finally:
-        # At this point all the valves are closed so we can remove the signal handlers.
+        # At this point the valves that we opened are closed so we can remove the
+        # signal handlers.
         for signame in ("SIGINT", "SIGTERM"):
             asyncio.get_running_loop().remove_signal_handler(getattr(signal, signame))
 
@@ -496,14 +524,17 @@ async def ln2_runner(
         log.info(f"Event times:\n{handler.event_times.model_dump_json(indent=2)}")
 
         # Make sure all valves are closed.
-        try:
-            log.info("Ensuring all valves are closed.")
-            await asyncio.wait_for(
-                handler.stop(only_active=False, close_valves=True),
-                timeout=30,
-            )
-        except Exception as err:
-            log.error(f"Error closing valves before exiting: {err}")
+        if close_valves:
+            try:
+                log.info("Ensuring all valves are closed.")
+                await asyncio.wait_for(
+                    handler.stop(only_active=False, close_valves=True),
+                    timeout=30,
+                )
+            except Exception as err:
+                log.error(f"Error closing valves before exiting: {err}")
+        else:
+            log.warning("Another process has the lock. Not closing the valves.")
 
         # Do a quick update of the DB record since post_fill_tasks() may
         # block for a long time.
@@ -612,21 +643,19 @@ async def fill_runner(
 
     action = config.action.value
 
-    if config.use_thermistors or config.purge_time is None or config.fill_time is None:
-        lvmweb_url = config.internal_config["notifications.lvmweb_fill_url"]
-        message = f"Starting LN₂ `{action}` at {now_str}."
-        if db_handler and db_handler.pk is not None:
-            fill_url = lvmweb_url.format(fill_id=db_handler.pk)
-            message += f" Details can be followed from the <{fill_url}|LVM webapp>."
-
-        await notifier.post_to_slack(message)
-
-    else:
-        await notifier.post_to_slack(
-            f"Starting LN₂ `{action}` at {now_str} with "
-            f"purge_time={config.purge_time} and "
-            f"fill_time={config.fill_time}."
+    message = f"Starting LN₂ `{action}` at {now_str}"
+    if config.purge_time is not None and config.fill_time is not None:
+        message += (
+            f" with purge_time={config.purge_time} and fill_time={config.fill_time}"
         )
+    message += "."
+
+    if db_handler and db_handler.pk is not None:
+        lvmweb_url = config.internal_config["notifications.lvmweb_fill_url"]
+        fill_url = lvmweb_url.format(fill_id=db_handler.pk)
+        message += f" Details can be followed from the <{fill_url}|LVM webapp>."
+
+    await notifier.post_to_slack(message)
 
     max_temperature = config.max_temperature if config.check_temperatures else None
     max_pressure = config.max_pressure if config.check_pressures else None

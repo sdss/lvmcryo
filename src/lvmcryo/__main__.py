@@ -168,8 +168,8 @@ async def ln2(
             "-y",
             envvar="LVMCRYO_NO_PROMPT",
             help="Does not prompt the user to finish or abort a purge/fill. "
-            "Prompting is required if --fill-time or --purge-time are not provided "
-            "and thermistors are not used.",
+            "If thermistors are not used and --purge-time or --fill-time are not "
+            "provided, the maximum times are used.",
         ),
     ] = False,
     with_traceback: Annotated[
@@ -742,7 +742,8 @@ async def ion(
             )
             error = True
 
-    return typer.Exit(error)
+    if error:
+        raise typer.Exit(1)
 
 
 class AutoFillAction(enum.Enum):

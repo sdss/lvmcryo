@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import math
 import pathlib
@@ -20,6 +21,7 @@ from lvmcryo.config import Config, InteractiveMode, NotificationLevel
 from lvmcryo.handlers.ln2 import LN2Handler
 from lvmcryo.notifier import Notifier
 from lvmcryo.runner import clear_lock, ln2_runner, post_fill_tasks
+from lvmcryo.tools import LockExistsError
 from lvmcryo.validate import validate_fill
 from tests.conftest import CAMERAS, ValveCommands
 
@@ -97,6 +99,111 @@ async def test_ln2_runner_positional_arguments(
     await ln2_runner("purge", interactive="no", use_thermistors=False, purge_time=1)
 
     assert [outlet for _, outlet, on in valve_commands if on] == ["purge"]
+
+
+@pytest.fixture
+def run_config(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Replaces the fill. Returns its configuration and the timeout."""
+
+    result: dict[str, Any] = {}
+    wait_for = asyncio.wait_for
+
+    async def fill_runner(handler: LN2Handler, config: Config, *_: Any, **__: Any):
+        result["config"] = config
+
+    async def record_timeout(coro: Any, timeout: float | None) -> Any:
+        result.setdefault("timeout", timeout)
+        return await wait_for(coro, timeout)
+
+    monkeypatch.setattr("lvmcryo.runner.fill_runner", fill_runner)
+    monkeypatch.setattr("asyncio.wait_for", record_timeout)
+
+    return result
+
+
+@pytest.mark.parametrize("opened", [False, True])
+async def test_lock_exists(
+    lockfile: pathlib.Path,
+    valve_commands: ValveCommands,
+    emails: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    opened: bool,
+):
+    """The valves may be in use by the process that has the lock."""
+
+    lockfile.touch()
+
+    if opened:
+        post_init = LN2Handler.__post_init__
+
+        def open_valve(self: LN2Handler) -> None:
+            post_init(self)
+            self.valve_handlers["r1"].open_time = START
+
+        monkeypatch.setattr(LN2Handler, "__post_init__", open_valve)
+
+    with pytest.raises(LockExistsError):
+        await ln2_runner(cameras=["r1"], interactive="no")
+
+    assert lockfile.exists()
+    assert len(emails) == 1
+    assert {outlet for _, outlet, _ in valve_commands} == (
+        {"r1", "purge"} if opened else set()
+    )
+
+
+async def test_timed_fill_profile(
+    lockfile: pathlib.Path,
+    run_config: dict[str, Any],
+    tmp_path: pathlib.Path,
+):
+    await ln2_runner(profile="timed-fill", notify=False, log_path=tmp_path / "a.log")
+
+    config = run_config["config"]
+    assert config.use_thermistors is False
+    assert (config.purge_time, config.fill_time) == (2100, 360)
+
+    # There must be some margin over the duration of the purge and fill.
+    assert run_config["timeout"] == 2100 + 360 + 300
+
+
+async def test_times_default_to_maximum(
+    lockfile: pathlib.Path,
+    run_config: dict[str, Any],
+    tmp_path: pathlib.Path,
+):
+    log_path = tmp_path / "a.log"
+    await ln2_runner(
+        use_thermistors=False,
+        interactive="no",
+        fill_time=100,
+        max_purge_time=1000,
+        log_path=log_path,
+    )
+
+    assert run_config["config"].purge_time == 1000
+    assert run_config["config"].fill_time == 100
+
+    log = log_path.read_text()
+    assert "Using max_purge_time=1000" in log
+    assert "Using max_fill_time" not in log
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+async def test_manual_fill_data_path(
+    lockfile: pathlib.Path,
+    run_config: dict[str, Any],
+    tmp_path: pathlib.Path,
+    explicit: bool,
+):
+    """The profile does not write data, except if a path is passed."""
+
+    data_path = tmp_path / "a.parquet"
+    kwargs = {"data_path": data_path} if explicit else {}
+    await ln2_runner(profile="manual-fill", log_path=tmp_path / "a.log", **kwargs)
+
+    assert run_config["config"].write_data is explicit
+    assert run_config["config"].data_path == (data_path if explicit else None)
 
 
 @pytest.mark.parametrize("temperature_change, failed", [(-5, False), (5, True)])

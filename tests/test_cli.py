@@ -96,6 +96,22 @@ def test_ln2_options_are_used(
     assert configs[0].dry_run is True
 
 
+@pytest.mark.parametrize("fails", [True, False])
+def test_ion_exit_code(monkeypatch: pytest.MonkeyPatch, fails: bool):
+    cameras: list[str] = []
+
+    async def toggle_ion_pump(camera: str, on: bool) -> None:
+        cameras.append(camera)
+        if fails and camera == "r1":
+            raise RuntimeError("Cannot connect to the ion pump.")
+
+    monkeypatch.setattr("lvmopstools.devices.ion.toggle_ion_pump", toggle_ion_pump)
+
+    result = runner.invoke(cli, ["ion", "--off", "r1", "b1"])
+    assert result.exit_code == int(fails)
+    assert cameras == ["r1", "b1"]
+
+
 def test_clear_lock(lockfile: pathlib.Path):
     lockfile.touch()
 

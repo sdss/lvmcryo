@@ -388,8 +388,11 @@ class Config(BaseModel):
             )
             self.log_path = self._check_log_path(self.log_path)
 
-        # Ensure the data path is set correctly.
-        if self.data_path is not None:
+        # Ensure the data path is set correctly. A data path implies write_data=True,
+        # except if write_data=False has been explicitly set.
+        if self.write_data is False and "write_data" in self.model_fields_set:
+            self.data_path = None
+        elif self.data_path is not None:
             self.write_data = True
         elif self.write_data is False:
             self.data_path = None
@@ -411,29 +414,24 @@ class Config(BaseModel):
         if not self.write_log:
             self.write_json = False
 
-        # We cannot purge/fill without thermistors and without fill and purge times
-        # unless we are in interactive mode.
-        if not self.use_thermistors and not self.interactive:
-            no_purge_time = self.purge_time is None
-            no_fill_time = self.fill_time is None
+        # Without thermistors or a prompt, the valves are only closed after a fixed
+        # time. If it has not been defined, use the maximum time.
+        if not self.use_thermistors and self.no_prompt:
+            if self.action != Actions.fill and self.purge_time is None:
+                self.purge_time = self.max_purge_time
+                if self.purge_time is None:
+                    raise ValueError(
+                        "use_thermistors=False requires prompting the user "
+                        "or defining purge_time or max_purge_time."
+                    )
 
-            if self.action == Actions.purge_fill and (no_fill_time or no_purge_time):
-                raise ValueError(
-                    "use_thermistors=False requires interactive mode "
-                    "or defining purge and fill times."
-                )
-
-            if self.action == Actions.purge and no_purge_time:
-                raise ValueError(
-                    "use_thermistors=False requires interactive mode "
-                    "or defining a purge time."
-                )
-
-            if self.action == Actions.fill and no_fill_time:
-                raise ValueError(
-                    "use_thermistors=False requires interactive mode "
-                    "or defining a fill time."
-                )
+            if self.action != Actions.purge and self.fill_time is None:
+                self.fill_time = self.max_fill_time
+                if self.fill_time is None:
+                    raise ValueError(
+                        "use_thermistors=False requires prompting the user "
+                        "or defining fill_time or max_fill_time."
+                    )
 
         # use_thermistors cannot be used with fill/purge times.
         if self.use_thermistors and (self.purge_time or self.fill_time):

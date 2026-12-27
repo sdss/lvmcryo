@@ -5,10 +5,17 @@
 ### ✨ Improved
 
 * Successful fills are now posted to Slack with level `INFO` instead of `CRITICAL`.
+* If thermistors are not used, the user is not prompted, and `purge_time` or `fill_time` are not defined, set them to the maximum times and log a warning. The valves were already closed after the maximum times.
+* Use `purge_time` and `fill_time`, instead of the maximum times, in the `timed-fill` profile.
+* Always include the link to the LVM webapp in the Slack message when a fill starts.
 
 ### 🔧 Fixed
 
 * Fix the arguments and options of `lvmcryo ln2`, including `--dry-run`, being ignored with `typer>=0.26`. This affects the locked versions, and the Docker images, of 0.6.0 and 0.6.1, and any other version installed with a recent `typer`.
+* Do not close the valves if the lock file already exists, since that interrupted the fill in progress.
+* `lvmcryo ion` now exits with an error if any of the pumps cannot be turned on or off. As a consequence, `manual-fill.sh` stops if the ion pumps cannot be turned off.
+* Do not write data if `write_data` is `false` in the profile, as in `manual-fill`. The default `data_path` was enabling it.
+* Use `purge_time` and `fill_time`, if defined, to calculate the maximum duration of a fill.
 * Fix positional arguments being ignored in `ln2_runner()`.
 * Fix the CLI failing to start with Python 3.14 or newer.
 * Fix `lvmcryo list-profiles`.

@@ -37,8 +37,8 @@ profiles:
     with_traceback: true
   timed-fill:
     use_thermistors: false
-    max_purge_time: 2100
-    max_fill_time: 360
+    purge_time: 2100
+    fill_time: 360
     clear_lock: false
     interactive: 'no'
     notify: true
