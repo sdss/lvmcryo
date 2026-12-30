@@ -1,6 +1,6 @@
 # Changelog
 
-## Next release
+## 0.7.2 - 2026-12-29
 
 ### 🔧 Fixed
 
