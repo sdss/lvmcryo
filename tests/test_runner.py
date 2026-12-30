@@ -15,6 +15,7 @@ import pathlib
 
 from typing import Any
 
+import polars
 import pytest
 
 from lvmcryo.config import Config, InteractiveMode, NotificationLevel
@@ -31,13 +32,17 @@ START = datetime.datetime(2026, 1, 1, 12, 0, tzinfo=datetime.UTC)
 FILL_DATA_ROUTE = "http://lvm-hub/api/spectrographs/fills/measurements"
 
 
-def get_fill_data(temperature_change: float) -> list[dict[str, Any]]:
+def get_fill_data(
+    temperature_change: float,
+    time_zone: str = "",
+) -> list[dict[str, Any]]:
     """Returns simulated measurements for 20 minutes, every 30 seconds."""
 
     data: list[dict[str, Any]] = []
     for step in range(41):
         time = START + datetime.timedelta(seconds=30 * step)
-        row: dict[str, Any] = {"time": int(time.timestamp() * 1000)}
+        time_str = time.replace(tzinfo=None).isoformat() + time_zone
+        row: dict[str, Any] = {"time": time_str}
         for camera in CAMERAS:
             row[f"pressure_{camera}"] = 1e-6
             row[f"temp_{camera}_ln2"] = -180 + temperature_change * step / 40
@@ -206,6 +211,7 @@ async def test_manual_fill_data_path(
     assert run_config["config"].data_path == (data_path if explicit else None)
 
 
+@pytest.mark.parametrize("time_zone", ["", "Z", "+00:00"])
 @pytest.mark.parametrize("temperature_change, failed", [(-5, False), (5, True)])
 async def test_post_fill(
     handler: LN2Handler,
@@ -213,8 +219,12 @@ async def test_post_fill(
     tmp_path: pathlib.Path,
     temperature_change: float,
     failed: bool,
+    time_zone: str,
 ):
-    api["/api/spectrographs/fills/measurements"] = get_fill_data(temperature_change)
+    api["/api/spectrographs/fills/measurements"] = get_fill_data(
+        temperature_change,
+        time_zone,
+    )
     data_path = tmp_path / "data.parquet"
 
     plots = await post_fill_tasks(
@@ -225,6 +235,11 @@ async def test_post_fill(
     )
 
     assert data_path.exists()
+
+    times = polars.read_parquet(data_path)["time"]
+    assert times.dtype == polars.Datetime("ms")
+    assert times[0] == START.replace(tzinfo=None)
+
     assert {"pressure_png", "temps_png", "thermistors_png"} < set(plots)
     assert all(path.exists() for path in plots.values())
 

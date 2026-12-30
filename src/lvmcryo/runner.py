@@ -814,9 +814,16 @@ async def post_fill_tasks(
                 )
                 response.raise_for_status()
 
+                # The times are strings in UTC, with or without a time zone. Store
+                # them without it.
+                time_col = polars.col.time.str.to_datetime(
+                    time_unit="ms",
+                    time_zone="UTC",
+                )
+
                 data = (
                     polars.DataFrame(response.json())
-                    .with_columns(polars.col.time.cast(polars.Datetime("ms")))
+                    .with_columns(time_col.dt.replace_time_zone(None))
                     .sort("time")
                     .drop_nulls()
                 )

@@ -1,5 +1,11 @@
 # Changelog
 
+## Next release
+
+### 🔧 Fixed
+
+* Fix the fill data not being saved, and the plots and the validation of the temperatures being skipped, with `polars>=2.0`. This affects the locked versions, and the Docker images, of 0.7.0 and 0.7.1.
+
 ## 0.7.1 - 2026-12-26
 
 ### ✨ Improved
